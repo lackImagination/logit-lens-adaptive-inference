@@ -1,0 +1,12 @@
+torch
+numpy
+transformers
+accelerate
+bitsandbytes
+datasets
+pandas
+scipy
+matplotlib
+seaborn
+sentencepiece
+huggingface_hub
