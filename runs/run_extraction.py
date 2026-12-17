@@ -35,10 +35,19 @@ METRIC_COLS = ["entropy", "max_prob", "softmax_margin",
 RESULTS = Path(__file__).resolve().parent.parent / "results"
 
 
-def load_model(model_name: str):
+def load_model(model_name: str, quant: str = "fp16"):
     tokenizer = AutoTokenizer.from_pretrained(model_name)
+    kwargs = {}
+    if quant == "4bit":
+        from transformers import BitsAndBytesConfig
+        kwargs["quantization_config"] = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.float16)
+    else:
+        kwargs["torch_dtype"] = torch.float16
     model = AutoModelForCausalLM.from_pretrained(
-        model_name, torch_dtype=torch.float16, device_map="auto")
+        model_name, device_map="auto", **kwargs)
     model.eval()
     model.generation_config.temperature = None
     model.generation_config.top_p = None
@@ -91,7 +100,7 @@ def label(task: str, pred: str, item) -> tuple:
     return None, None  # mtbench, cnndm: метка качества считается отдельно
 
 
-def run(task: str, model_name: str, tag: str) -> None:
+def run(task: str, model_name: str, tag: str, quant: str = "fp16") -> None:
     data, max_new = load_task(task)
     steps_csv = RESULTS / f"main_{task}_{tag}_steps.csv" if task != "mtbench" else RESULTS / f"mtbench_{tag}_steps.csv"
     ex_csv = steps_csv.with_name(steps_csv.name.replace("_steps.csv", "_examples.csv"))
@@ -112,7 +121,7 @@ def run(task: str, model_name: str, tag: str) -> None:
     if not ex_csv.exists():
         pd.DataFrame(columns=ex_cols).to_csv(ex_csv, index=False)
 
-    model, tokenizer = load_model(model_name)
+    model, tokenizer = load_model(model_name, quant)
     sanity_lens(model, tokenizer)
 
     done = set(pd.read_csv(ex_csv)["example_id"]) if ex_csv.stat().st_size > 100 else set()
@@ -178,5 +187,6 @@ if __name__ == "__main__":
     ap.add_argument("--task", choices=["triviaqa", "gsm8k", "cnndm", "mtbench"], required=True)
     ap.add_argument("--model", required=True, help="HF-идентификатор модели")
     ap.add_argument("--tag", required=True, help="короткий тег для имён файлов")
+    ap.add_argument("--quant", choices=["fp16", "4bit"], default="fp16")
     args = ap.parse_args()
-    run(args.task, args.model, args.tag)
+    run(args.task, args.model, args.tag, args.quant)
