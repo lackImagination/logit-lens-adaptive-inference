@@ -29,6 +29,7 @@ from src.extraction import extract_layer_metrics, hidden_state_to_logits
 SEED = 42
 COT_PREFIX = ("Solve the following math problem step by step. "
               "End your answer with the final number.")
+SUM_PREFIX = "Summarize the following article in 2-3 sentences.\n\n"
 METRIC_COLS = ["entropy", "max_prob", "softmax_margin",
                "agreement_with_final", "saturation_consecutive"]
 RESULTS = Path(__file__).resolve().parent.parent / "results"
@@ -73,6 +74,9 @@ def load_task(task: str):
     if task == "gsm8k":
         ds = load_dataset("openai/gsm8k", "main", split="test")
         return ds.shuffle(seed=SEED).select(range(100)), 256
+    if task == "cnndm":
+        ds = load_dataset("abisee/cnn_dailymail", "3.0.0", split="test")
+        return ds.shuffle(seed=SEED).select(range(100)), 128
     if task == "mtbench":
         return load_dataset("HuggingFaceH4/mt_bench_prompts", split="train"), 256
     raise ValueError(task)
@@ -84,7 +88,7 @@ def label(task: str, pred: str, item) -> tuple:
                 exact_match_strict(pred, item["answer"]["value"]))
     if task == "gsm8k":
         return gsm8k_accuracy(pred, item["answer"]), False
-    return None, None  # mtbench: эталона нет
+    return None, None  # mtbench, cnndm: метка качества считается отдельно
 
 
 def run(task: str, model_name: str, tag: str) -> None:
@@ -99,6 +103,7 @@ def run(task: str, model_name: str, tag: str) -> None:
                      "label", "label_strict", "n_tokens"],
         "gsm8k": ["example_id", "question", "reference", "prediction",
                   "label", "label_strict", "n_tokens"],
+        "cnndm": ["example_id", "reference", "prediction", "n_tokens"],
         "mtbench": ["example_id", "category", "question_1", "answer_1",
                     "question_2", "answer_2", "n_tokens_t1", "n_tokens_t2"],
     }[task]
@@ -137,17 +142,29 @@ def run(task: str, model_name: str, tag: str) -> None:
                       "n_tokens_t1": int(r1["df"].step.max()) + 1,
                       "n_tokens_t2": int(r2["df"].step.max()) + 1}
         else:
-            prompt = item["question"] if task == "triviaqa" else COT_PREFIX + "\n\n" + item["question"]
+            if task == "triviaqa":
+                prompt = item["question"]
+                ref = item["answer"]["value"]
+            elif task == "gsm8k":
+                prompt = COT_PREFIX + "\n\n" + item["question"]
+                ref = item["answer"]
+            else:  # cnndm
+                prompt = SUM_PREFIX + item["article"]
+                ref = item["highlights"]
             res = extract_layer_metrics(model, tokenizer, prompt,
                                         max_new_tokens=max_new, all_steps=True)
             lab, lab_strict = label(task, res["text"], item)
             df = res["df"]
             df.insert(0, "example_id", i)
             df.to_csv(steps_csv, mode="a", header=False, index=False)
-            ref = item["answer"]["value"] if task == "triviaqa" else item["answer"]
-            ex_row = {"example_id": i, "question": item["question"], "reference": ref,
-                      "prediction": res["text"], "label": lab,
-                      "label_strict": lab_strict, "n_tokens": int(df.step.max()) + 1}
+            if task == "cnndm":
+                ex_row = {"example_id": i, "reference": ref,
+                          "prediction": res["text"],
+                          "n_tokens": int(df.step.max()) + 1}
+            else:
+                ex_row = {"example_id": i, "question": item["question"], "reference": ref,
+                          "prediction": res["text"], "label": lab,
+                          "label_strict": lab_strict, "n_tokens": int(df.step.max()) + 1}
         pd.DataFrame([ex_row]).to_csv(ex_csv, mode="a", header=False, index=False)
         if (i + 1) % 10 == 0 or i == 0:
             n_proc = max(i + 1 - n0, 1)
@@ -158,7 +175,7 @@ def run(task: str, model_name: str, tag: str) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["triviaqa", "gsm8k", "mtbench"], required=True)
+    ap.add_argument("--task", choices=["triviaqa", "gsm8k", "cnndm", "mtbench"], required=True)
     ap.add_argument("--model", required=True, help="HF-идентификатор модели")
     ap.add_argument("--tag", required=True, help="короткий тег для имён файлов")
     args = ap.parse_args()
