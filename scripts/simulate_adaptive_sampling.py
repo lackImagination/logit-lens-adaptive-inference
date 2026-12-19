@@ -73,7 +73,7 @@ def main():
     print(f"проба: n={len(sc)}, AUROC(OOF) = "
           f"{__import__('probe_classifier').auroc(sc.probe, sc.greedy_correct):.3f}")
 
-    smp = pd.read_csv(data_dir / f"gsm8k_samples{tag}.csv")
+    smp = pd.read_csv(data_dir / f"gsm8k_samples_{args.tag}.csv")
     K = int(smp.groupby("example_id").sample_idx.max().iloc[0]) + 1
     # число каждого сэмпла и эталон
     smp["num"] = smp.prediction.map(
