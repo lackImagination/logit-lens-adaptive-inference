@@ -67,6 +67,9 @@ def main():
     ap.add_argument("--data-dir", default=str(Path(__file__).resolve().parents[2] / "code" / "results"))
     ap.add_argument("--out-dir", default=str(Path(__file__).resolve().parent.parent / "results"))
     ap.add_argument("--tag", default="qwen7b")
+    ap.add_argument("--samples-prefix", default="gsm8k_samples_",
+                    help="префикс файла сэмплов: <prefix><tag>.csv (k=16: gsm8k_samples16_)")
+    ap.add_argument("--out-suffix", default="", help="суффикс имён выходных файлов (напр. _k16)")
     ap.add_argument("--B", type=int, default=100)
     args = ap.parse_args()
     data_dir, out_dir = Path(args.data_dir), Path(args.out_dir)
@@ -78,7 +81,7 @@ def main():
     last = max(layers.index)
     col = lambda m, l=last: f"{m}@l{l}"
 
-    smp = pd.read_csv(data_dir / f"gsm8k_samples_{args.tag}.csv")
+    smp = pd.read_csv(data_dir / f"{args.samples_prefix}{args.tag}.csv")
     K = int(smp.groupby("example_id").sample_idx.max().iloc[0]) + 1
     smp["num"] = smp.prediction.map(
         lambda t: extract_final_number(t) if isinstance(t, str) else None)
@@ -130,7 +133,7 @@ def main():
                     "cost_at_max": best.cost, "cost_at_max_minus_0.5": np.nan})
 
     res = pd.DataFrame(out)
-    res.to_csv(out_dir / f"ablate_gate_{args.tag}.csv", index=False)
+    res.to_csv(out_dir / f"ablate_gate_{args.tag}{args.out_suffix}.csv", index=False)
 
     fig, ax = plt.subplots(figsize=(8, 5.5))
     styles = {"проба (все слои)": ("tab:blue", "o-"),
@@ -150,8 +153,8 @@ def main():
     ax.set_title(f"Абляция цены гейта ({args.tag})")
     ax.legend(fontsize=8)
     fig.tight_layout()
-    fig.savefig(out_dir / f"fig_ablate_gate_{args.tag}.png", dpi=150)
-    print("сохранено:", out_dir / f"ablate_gate_{args.tag}.csv")
+    fig.savefig(out_dir / f"fig_ablate_gate_{args.tag}{args.out_suffix}.png", dpi=150)
+    print("сохранено:", out_dir / f"ablate_gate_{args.tag}{args.out_suffix}.csv")
 
 
 if __name__ == "__main__":

@@ -61,13 +61,16 @@ def main():
     ap.add_argument("--data-dir", default=str(Path(__file__).resolve().parents[2] / "code" / "results"))
     ap.add_argument("--out-dir", default=str(Path(__file__).resolve().parent.parent / "results"))
     ap.add_argument("--tag", default="qwen7b")
+    ap.add_argument("--samples-prefix", default="gsm8k_samples_",
+                    help="префикс файла сэмплов: <prefix><tag>.csv (k=16: gsm8k_samples16_)")
+    ap.add_argument("--out-suffix", default="", help="суффикс имён выходных файлов (напр. _k16)")
     ap.add_argument("--B", type=int, default=100, help="случайных порядков сэмплов на точку")
     args = ap.parse_args()
     data_dir, out_dir = Path(args.data_dir), Path(args.out_dir)
     tag16 = TAGS[args.tag]
 
     sc = probe_scores(data_dir, tag16)
-    smp = pd.read_csv(data_dir / f"gsm8k_samples_{args.tag}.csv")
+    smp = pd.read_csv(data_dir / f"{args.samples_prefix}{args.tag}.csv")
     smp["num"] = smp.prediction.map(
         lambda t: extract_final_number(t) if isinstance(t, str) else None)
     K = int(smp.sample_idx.max()) + 1
@@ -148,8 +151,8 @@ def main():
                      "acc_std": np.nan})
 
     res = pd.DataFrame(rows)
-    res.to_csv(out_dir / f"gates_compare_{args.tag}.csv", index=False)
-    print("сохранено:", out_dir / f"gates_compare_{args.tag}.csv")
+    res.to_csv(out_dir / f"gates_compare_{args.tag}{args.out_suffix}.csv", index=False)
+    print("сохранено:", out_dir / f"gates_compare_{args.tag}{args.out_suffix}.csv")
 
     fig, ax = plt.subplots(figsize=(8, 5.5))
     u = res[res.gate == "uniform"]
@@ -168,8 +171,8 @@ def main():
     ax.set_title(f"Сравнение гейтов ({args.tag})")
     ax.legend(fontsize=9)
     fig.tight_layout()
-    fig.savefig(out_dir / f"fig_gates_compare_{args.tag}.png", dpi=150)
-    print("сохранено:", out_dir / f"fig_gates_compare_{args.tag}.png")
+    fig.savefig(out_dir / f"fig_gates_compare_{args.tag}{args.out_suffix}.png", dpi=150)
+    print("сохранено:", out_dir / f"fig_gates_compare_{args.tag}{args.out_suffix}.png")
 
 
 if __name__ == "__main__":

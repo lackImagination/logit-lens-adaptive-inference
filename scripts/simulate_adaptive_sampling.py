@@ -64,6 +64,9 @@ def main():
     ap.add_argument("--data-dir", default=str(Path(__file__).resolve().parents[2] / "code" / "results"))
     ap.add_argument("--out-dir", default=str(Path(__file__).resolve().parent.parent / "results"))
     ap.add_argument("--tag", default="qwen7b")
+    ap.add_argument("--samples-prefix", default="gsm8k_samples_",
+                    help="префикс файла сэмплов: <prefix><tag>.csv (k=16: gsm8k_samples16_)")
+    ap.add_argument("--out-suffix", default="", help="суффикс имён выходных файлов (напр. _k16)")
     ap.add_argument("--B", type=int, default=200, help="ресэмплов подвыборки k из K")
     args = ap.parse_args()
     data_dir, out_dir = Path(args.data_dir), Path(args.out_dir)
@@ -73,7 +76,7 @@ def main():
     print(f"проба: n={len(sc)}, AUROC(OOF) = "
           f"{__import__('probe_classifier').auroc(sc.probe, sc.greedy_correct):.3f}")
 
-    smp = pd.read_csv(data_dir / f"gsm8k_samples_{args.tag}.csv")
+    smp = pd.read_csv(data_dir / f"{args.samples_prefix}{args.tag}.csv")
     K = int(smp.groupby("example_id").sample_idx.max().iloc[0]) + 1
     # число каждого сэмпла и эталон
     smp["num"] = smp.prediction.map(
@@ -112,8 +115,8 @@ def main():
                          "theta": theta, "frac_voted": gate_in.mean()})
 
     res = pd.DataFrame(rows)
-    res.to_csv(out_dir / f"adaptive_sampling_{args.tag}.csv", index=False)
-    print("сохранено:", out_dir / f"adaptive_sampling_{args.tag}.csv")
+    res.to_csv(out_dir / f"adaptive_sampling_{args.tag}{args.out_suffix}.csv", index=False)
+    print("сохранено:", out_dir / f"adaptive_sampling_{args.tag}{args.out_suffix}.csv")
 
     fig, ax = plt.subplots(figsize=(8, 5.5))
     uni = res[res.gate.str.startswith("uniform")]
@@ -129,8 +132,8 @@ def main():
     ax.set_title(f"Адаптивное сэмплирование ({args.tag}): точность vs цена")
     ax.legend(fontsize=9)
     fig.tight_layout()
-    fig.savefig(out_dir / f"fig_adaptive_sampling_{args.tag}.png", dpi=150)
-    print("сохранено:", out_dir / f"fig_adaptive_sampling_{args.tag}.png")
+    fig.savefig(out_dir / f"fig_adaptive_sampling_{args.tag}{args.out_suffix}.png", dpi=150)
+    print("сохранено:", out_dir / f"fig_adaptive_sampling_{args.tag}{args.out_suffix}.png")
 
 
 if __name__ == "__main__":
