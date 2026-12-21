@@ -24,7 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.analysis import context_effect
 
 ROOT = Path(__file__).resolve().parent.parent
-RES = ROOT / "results"
+DATA = ROOT.parent / "code" / "results"  # сырые замеры
+RES = ROOT / "results"                   # сюда пишем выход
 
 METRICS = ["entropy", "max_prob", "softmax_margin",
            "agreement_with_final", "saturation_consecutive"]
@@ -33,7 +34,7 @@ MODELS = [("qwen3b", "Qwen2.5-3B"), ("qwen7b", "Qwen2.5-7B"), ("mistral7b", "Mis
 rows = []
 shifts = []
 for tag, name in MODELS:
-    st = pd.read_csv(RES / f"mtbench_{tag}_steps.csv")
+    st = pd.read_csv(DATA / f"mtbench_{tag}_steps.csv")
     # среднее по шагам внутри хода -> (example_id, turn, layer)
     agg = st.groupby(["example_id", "turn", "layer", "rel_depth"], as_index=False)[METRICS].mean()
     for m in METRICS:
@@ -51,7 +52,7 @@ print("сохранено:", RES / "direction2_context.csv")
 
 fig, axes = plt.subplots(3, 5, figsize=(19, 9), sharex=True)
 for r, (tag, name) in enumerate(MODELS):
-    st = pd.read_csv(RES / f"mtbench_{tag}_steps.csv")
+    st = pd.read_csv(DATA / f"mtbench_{tag}_steps.csv")
     rel = st.groupby("layer").rel_depth.first()
     for c, m in enumerate(METRICS):
         ax = axes[r][c]

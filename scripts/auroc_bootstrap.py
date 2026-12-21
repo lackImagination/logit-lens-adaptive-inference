@@ -106,7 +106,7 @@ def bootstrap_ci(S, y, B, rng):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data-dir", default=str(ROOT / "results"),
+    ap.add_argument("--data-dir", default=str(ROOT.parent / "code" / "results"),
                     help="папка с сырыми *_steps.csv")
     ap.add_argument("--out-dir", default=str(ROOT / "results"))
     ap.add_argument("-B", type=int, default=1000, help="число ресэмплов")

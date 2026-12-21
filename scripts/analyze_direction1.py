@@ -20,7 +20,8 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
-RES = ROOT / "results"
+DATA = ROOT.parent / "code" / "results"  # сырые замеры
+RES = ROOT / "results"                   # сюда пишем выход
 
 METRICS = [
     "entropy",
@@ -78,7 +79,7 @@ def plot_auroc(au, title, out_png):
 
 
 # ---------- TriviaQA ----------
-t = pd.read_csv(RES / "main_triviaqa.csv")
+t = pd.read_csv(DATA / "main_triviaqa.csv")
 acc_contains = t.groupby("example_id").em_contains.first().mean()
 print(f"TriviaQA: n={t.example_id.nunique()}, accuracy (contains) = {acc_contains:.1%}")
 
@@ -86,7 +87,7 @@ au_t = auroc_by_layer(t, "em_contains")
 au_t.to_csv(RES / "auroc_triviaqa.csv", index=False)
 
 # сверка с превью
-prev = pd.read_csv(RES / "auroc_triviaqa_preview.csv")
+prev = pd.read_csv(DATA / "auroc_triviaqa_preview.csv")
 diffs = []
 for m in METRICS:
     d = (au_t[m] - prev.set_index("layer").reindex(au_t.layer)[m]).abs().max()
@@ -100,8 +101,8 @@ plot_auroc(
 )
 
 # ---------- GSM8K ----------
-gs = pd.read_csv(RES / "main_gsm8k_steps.csv")
-ex = pd.read_csv(RES / "main_gsm8k_examples.csv")
+gs = pd.read_csv(DATA / "main_gsm8k_steps.csv")
+ex = pd.read_csv(DATA / "main_gsm8k_examples.csv")
 acc_gsm = ex.correct.mean()
 n_trunc = int((ex.n_tokens >= 256).sum())
 print(f"GSM8K: n={len(ex)}, accuracy = {acc_gsm:.1%}, уперлись в лимит 256 токенов: {n_trunc}/{len(ex)}")

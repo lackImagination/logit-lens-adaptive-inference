@@ -29,7 +29,7 @@ MODEL_NAMES = {"qwen3b": "Qwen2.5-3B", "qwen7b": "Qwen2.5-7B", "mistral7b": "Mis
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tags", nargs="+", default=["qwen7b"])
-    ap.add_argument("--data-dir", default=str(ROOT / "results"))
+    ap.add_argument("--data-dir", default=str(ROOT.parent / "code" / "results"))
     ap.add_argument("--out-dir", default=str(ROOT / "results"))
     args = ap.parse_args()
     res, out_dir = Path(args.data_dir), Path(args.out_dir)

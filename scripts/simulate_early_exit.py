@@ -29,7 +29,8 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
-RES = ROOT / "results"
+DATA = ROOT.parent / "code" / "results"  # сырые замеры
+RES = ROOT / "results"                   # сюда пишем выход
 
 # цена проверки в слоях (замер runs/run_timing.py)
 CHECK_PRICE = {"qwen3b": 1.60, "qwen7b": 1.96, "mistral7b": 0.55}
@@ -58,9 +59,9 @@ def simulate(task, tag):
     if tag == "qwen3b" and task == "triviaqa":
         return None  # у 3B для TriviaQA сохранён только первый токен
     if tag == "qwen3b":
-        st = pd.read_csv(RES / f"main_{task}_steps.csv")
+        st = pd.read_csv(DATA / f"main_{task}_steps.csv")
     else:
-        st = pd.read_csv(RES / f"main_{task}_{tag}_steps.csv")
+        st = pd.read_csv(DATA / f"main_{task}_{tag}_steps.csv")
     n_pos = st.layer.nunique()
     price = CHECK_PRICE[tag]
 
