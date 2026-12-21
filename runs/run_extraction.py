@@ -1,14 +1,21 @@
 """
 Сбор послойных метрик неопределённости для задачи (GPU).
 
-Выход (в results/):
-- <task>_<tag>_steps.csv    — example_id, [turn,] step, layer, rel_depth,
-                              token_id, 5 метрик (инкрементально, с resume);
-- <task>_<tag>_examples.csv — тексты, метки качества (где есть эталон),
-                              длины генераций.
+Выход (в --out-dir):
+- <prefix>_<tag>_steps.csv    — example_id, [turn,] step, layer, rel_depth,
+                                token_id, 5 метрик (инкрементально, с resume);
+- <prefix>_<tag>_examples.csv — тексты, метки качества (где есть эталон),
+                                длины генераций.
 
 Перед прогоном выполняется sanity-проверка логит-линзы; при её провале
 скрипт останавливается. 7B в fp16 требует 2x16GB (device_map="auto").
+
+Примеры:
+  основной прогон:   --task gsm8k --tag qwen7b --model Qwen/Qwen2.5-7B-Instruct
+  4-bit:             --task gsm8k --tag qwen7b_4bit --quant 4bit ...
+  чистая валидация:  --task gsm8k --prefix val_gsm8k --offset 100 --limit 100 ...
+  direct-контроль:   --task gsm8k --prefix direct_gsm8k --prompt-style direct
+                     --max-new 32 ...
 """
 
 import argparse
@@ -20,7 +27,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pandas as pd
 import torch
-from datasets import load_dataset
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from src.evaluation import exact_match_contains, exact_match_strict, gsm8k_accuracy
@@ -29,10 +35,26 @@ from src.extraction import extract_layer_metrics, hidden_state_to_logits
 SEED = 42
 COT_PREFIX = ("Solve the following math problem step by step. "
               "End your answer with the final number.")
+DIRECT_PREFIX = ("Solve the following math problem. "
+                 "Answer with the final number only, no explanations.")
 SUM_PREFIX = "Summarize the following article in 2-3 sentences.\n\n"
 METRIC_COLS = ["entropy", "max_prob", "softmax_margin",
                "agreement_with_final", "saturation_consecutive"]
 RESULTS = Path(__file__).resolve().parent.parent / "results"
+
+# (датасет, конфиг, сплит, лимит по умолчанию, max_new по умолчанию)
+TASKS = {
+    "triviaqa": ("mandarjoshi/trivia_qa", "rc.nocontext", "validation", 200, 32),
+    "gsm8k": ("openai/gsm8k", "main", "test", 100, 256),
+    "cnndm": ("abisee/cnn_dailymail", "3.0.0", "test", 100, 128),
+}
+
+
+def n_hidden_layers(model) -> int:
+    n = getattr(model.config, "num_hidden_layers", None)
+    if n is None:  # мультимодальные обёртки (Gemma): конфиг вложен
+        n = model.config.text_config.num_hidden_layers
+    return n
 
 
 def load_model(model_name: str, quant: str = "fp16"):
@@ -45,7 +67,7 @@ def load_model(model_name: str, quant: str = "fp16"):
             bnb_4bit_quant_type="nf4",
             bnb_4bit_compute_dtype=torch.float16)
     else:
-        kwargs["torch_dtype"] = torch.float16
+        kwargs["dtype"] = torch.float16
     model = AutoModelForCausalLM.from_pretrained(
         model_name, device_map="auto", **kwargs)
     model.eval()
@@ -74,21 +96,17 @@ def sanity_lens(model, tokenizer) -> None:
     same = lens.argmax(-1).item() == real.argmax(-1).item()
     print(f"sanity: d={d_ok:.2e} (fp16-норма), двойная {d_bad:.2e}, argmax: {same}")
     assert same and d_ok < 0.1 and d_bad > 10 * max(d_ok, 1e-8), "SANITY НЕ ПРОЙДЕН"
+    print("SANITY OK")
 
 
-def load_task(task: str):
-    if task == "triviaqa":
-        ds = load_dataset("mandarjoshi/trivia_qa", "rc.nocontext", split="validation")
-        return ds.shuffle(seed=SEED).select(range(200)), 32
-    if task == "gsm8k":
-        ds = load_dataset("openai/gsm8k", "main", split="test")
-        return ds.shuffle(seed=SEED).select(range(100)), 256
-    if task == "cnndm":
-        ds = load_dataset("abisee/cnn_dailymail", "3.0.0", split="test")
-        return ds.shuffle(seed=SEED).select(range(100)), 128
+def load_task(task: str, offset: int, limit: int | None):
+    from datasets import load_dataset
     if task == "mtbench":
         return load_dataset("HuggingFaceH4/mt_bench_prompts", split="train"), 256
-    raise ValueError(task)
+    name, config, split, default_limit, max_new = TASKS[task]
+    ds = load_dataset(name, config, split=split).shuffle(seed=SEED)
+    limit = limit or default_limit
+    return ds.select(range(offset, offset + limit)), max_new
 
 
 def label(task: str, pred: str, item) -> tuple:
@@ -100,10 +118,26 @@ def label(task: str, pred: str, item) -> tuple:
     return None, None  # mtbench, cnndm: метка качества считается отдельно
 
 
-def run(task: str, model_name: str, tag: str, quant: str = "fp16") -> None:
-    data, max_new = load_task(task)
-    steps_csv = RESULTS / f"main_{task}_{tag}_steps.csv" if task != "mtbench" else RESULTS / f"mtbench_{tag}_steps.csv"
-    ex_csv = steps_csv.with_name(steps_csv.name.replace("_steps.csv", "_examples.csv"))
+def make_prompt(task: str, item, prompt_style: str | None) -> str:
+    if task == "triviaqa":
+        return item["question"]
+    if task == "gsm8k":
+        prefix = DIRECT_PREFIX if prompt_style == "direct" else COT_PREFIX
+        return prefix + "\n\n" + item["question"]
+    if task == "cnndm":
+        return SUM_PREFIX + item["article"]
+    raise ValueError(task)  # mtbench обрабатывается отдельно
+
+
+def run(task: str, model, tokenizer, tag: str,
+        prefix: str | None = None, offset: int = 0, limit: int | None = None,
+        prompt_style: str | None = None, max_new: int | None = None,
+        out_dir: Path = RESULTS) -> None:
+    data, default_max_new = load_task(task, offset, limit)
+    max_new = max_new or default_max_new
+    prefix = prefix or ("mtbench" if task == "mtbench" else f"main_{task}")
+    steps_csv = out_dir / f"{prefix}_{tag}_steps.csv"
+    ex_csv = out_dir / f"{prefix}_{tag}_examples.csv"
 
     step_cols = (["example_id", "turn"] if task == "mtbench" else ["example_id"]) + \
                 ["step", "layer", "rel_depth", "token_id"] + METRIC_COLS
@@ -120,9 +154,6 @@ def run(task: str, model_name: str, tag: str, quant: str = "fp16") -> None:
         pd.DataFrame(columns=step_cols).to_csv(steps_csv, index=False)
     if not ex_csv.exists():
         pd.DataFrame(columns=ex_cols).to_csv(ex_csv, index=False)
-
-    model, tokenizer = load_model(model_name, quant)
-    sanity_lens(model, tokenizer)
 
     done = set(pd.read_csv(ex_csv)["example_id"]) if ex_csv.stat().st_size > 100 else set()
     n0, t_start = len(done), time.perf_counter()
@@ -151,14 +182,12 @@ def run(task: str, model_name: str, tag: str, quant: str = "fp16") -> None:
                       "n_tokens_t1": int(r1["df"].step.max()) + 1,
                       "n_tokens_t2": int(r2["df"].step.max()) + 1}
         else:
+            prompt = make_prompt(task, item, prompt_style)
             if task == "triviaqa":
-                prompt = item["question"]
                 ref = item["answer"]["value"]
             elif task == "gsm8k":
-                prompt = COT_PREFIX + "\n\n" + item["question"]
                 ref = item["answer"]
             else:  # cnndm
-                prompt = SUM_PREFIX + item["article"]
                 ref = item["highlights"]
             res = extract_layer_metrics(model, tokenizer, prompt,
                                         max_new_tokens=max_new, all_steps=True)
@@ -178,15 +207,37 @@ def run(task: str, model_name: str, tag: str, quant: str = "fp16") -> None:
         if (i + 1) % 10 == 0 or i == 0:
             n_proc = max(i + 1 - n0, 1)
             eta = (time.perf_counter() - t_start) / n_proc * (len(data) - i - 1) / 60
-            print(f"[{task} {i + 1}/{len(data)}] {time.perf_counter() - t0:.1f}с | ~{eta:.0f} мин")
-    print("готово:", steps_csv)
+            print(f"[{prefix} {i + 1}/{len(data)}] {time.perf_counter() - t0:.1f}с | ~{eta:.0f} мин")
+    if task in ("triviaqa", "gsm8k"):
+        acc = pd.read_csv(ex_csv)["label"].mean()
+        print(f"{prefix}_{tag} ГОТОВО, accuracy = {acc:.1%}")
+    else:
+        print("готово:", steps_csv)
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["triviaqa", "gsm8k", "cnndm", "mtbench"], required=True)
+    ap.add_argument("--task", nargs="+",
+                    choices=["triviaqa", "gsm8k", "cnndm", "mtbench"], required=True,
+                    help="одна или несколько задач (модель загружается один раз)")
     ap.add_argument("--model", required=True, help="HF-идентификатор модели")
     ap.add_argument("--tag", required=True, help="короткий тег для имён файлов")
     ap.add_argument("--quant", choices=["fp16", "4bit"], default="fp16")
+    ap.add_argument("--prefix", default=None,
+                    help="префикс имён выходных файлов (по умолчанию main_<task>)")
+    ap.add_argument("--offset", type=int, default=0,
+                    help="смещение в перемешанном (seed=42) сплите")
+    ap.add_argument("--limit", type=int, default=None,
+                    help="сколько примеров взять (по умолчанию — вся выборка задачи)")
+    ap.add_argument("--prompt-style", choices=["cot", "direct"], default=None,
+                    help="только для gsm8k: direct — ответ без рассуждения")
+    ap.add_argument("--max-new", type=int, default=None)
+    ap.add_argument("--out-dir", default=str(RESULTS))
     args = ap.parse_args()
-    run(args.task, args.model, args.tag, args.quant)
+
+    model, tokenizer = load_model(args.model, args.quant)
+    sanity_lens(model, tokenizer)
+    for task in args.task:
+        run(task, model, tokenizer, args.tag, args.prefix,
+            args.offset, args.limit, args.prompt_style, args.max_new,
+            Path(args.out_dir))

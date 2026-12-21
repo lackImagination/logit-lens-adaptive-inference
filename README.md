@@ -194,11 +194,17 @@ src/
   evaluation.py    — метки качества (exact match, финальное число GSM8K)
   analysis.py      — корреляционный анализ, AUROC, эффект контекста
 runs/              — скрипты прогонов (GPU, Kaggle)
-  run_extraction.py  — основной сбор метрик: --task triviaqa|gsm8k|mtbench
+  run_extraction.py  — сбор метрик: --task triviaqa|gsm8k|cnndm|mtbench
+                       (несколько задач за одну загрузку модели),
+                       --quant 4bit, --prefix/--offset/--limit (валидация),
+                       --prompt-style direct (контроль без рассуждения)
+  run_sampling.py    — k CoT-путей на пример GSM8K (self-consistency)
+  run_acceptance.py  — условный acceptance: тексты 3B глазами 7B
   run_pilot.py       — пилот на избыточность метрик
   run_timing.py      — замер цены проверки в decode-режиме (v2)
 scripts/           — анализ и графики (CPU, по сохранённым CSV)
   sanity_logit_lens.py  — sanity-линза
+  auroc_preview.py      — быстрое превью AUROC по свежему прогону
   analyze_direction1.py — направление 1 (AUROC)
   analyze_direction2.py — направление 2 (MT-Bench)
   analyze_compare.py    — сравнение моделей/датасетов
@@ -220,6 +226,15 @@ notebooks/         — выполненные блокноты-витрины п
 results/           — агрегированные таблицы и графики
                      (сырые *_steps.csv, сотни МБ, — вне репозитория)
 ```
+
+## GPU-прогоны на Kaggle
+
+Блокноты прогонов живут вне репозитория (`code/notebooks/`, генератор —
+`code/scripts/build_kaggle_notebooks.py`) и устроены тонко: клонируют этот
+репозиторий и вызывают скрипты `runs/`; анализ по свежим CSV (превью AUROC,
+качество CNN/DM, контекст MT-Bench) считается там же через `scripts/` —
+весь вывод блокнота реальный, получен в момент прогона. Перед запуском на
+Kaggle репозиторий должен быть запушен.
 
 ## Известные ограничения
 

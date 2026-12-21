@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import torch
 
-from runs.run_extraction import load_model
+from runs.run_extraction import load_model, n_hidden_layers
+from src.extraction import hidden_state_to_logits
 
 RESULTS = Path(__file__).resolve().parent.parent / "results"
 
@@ -42,6 +43,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
     ap.add_argument("--tag", required=True)
+    ap.add_argument("--out-dir", default=str(RESULTS))
     args = ap.parse_args()
 
     model, tokenizer = load_model(args.model)
@@ -52,14 +54,14 @@ def main() -> None:
     last = o.logits[:, -1:, :].argmax(-1).to(model.device)
     hid = o.hidden_states[len(o.hidden_states) // 2][:, -1, :]
     lens_dev = model.lm_head.weight.device
-    n_layers = model.config.num_hidden_layers
+    n_layers = n_hidden_layers(model)
 
     t_step = timeit(lambda: model(input_ids=last, past_key_values=past,
                                   use_cache=True))
 
     def one_check():
         h = hid.to(lens_dev)  # перенос — часть честной цены проверки
-        logits = model.lm_head(model.model.norm(h))
+        logits = hidden_state_to_logits(h, model, apply_final_norm=True)
         return torch.softmax(logits.float(), dim=-1)
 
     t_check = timeit(one_check)
@@ -71,7 +73,7 @@ def main() -> None:
               f"проверка (перенос+норма+lm_head+softmax): {t_check * 1000:.2f} мс\n"
               f"цена проверки в слоях: {t_check / t_layer:.2f}\n")
     print(report)
-    out = RESULTS / f"timing_{args.tag}_v2.txt"
+    out = Path(args.out_dir) / f"timing_{args.tag}_v2.txt"
     out.write_text(report)
     print("сохранено:", out)
 

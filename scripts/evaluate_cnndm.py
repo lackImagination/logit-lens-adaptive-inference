@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", required=True, help="тег прогона (qwen7b, mistral7b)")
-    ap.add_argument("--data-dir", default=str(ROOT / "results"))
+    ap.add_argument("--data-dir", default=str(ROOT.parent / "code" / "results"))
     ap.add_argument("--out-dir", default=str(ROOT / "results"))
     args = ap.parse_args()
     res, out_dir = Path(args.data_dir), Path(args.out_dir)

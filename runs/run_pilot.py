@@ -13,7 +13,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pandas as pd
-from datasets import load_dataset
 from scipy.stats import spearmanr
 
 from src.extraction import extract_layer_metrics
@@ -27,7 +26,10 @@ def main() -> None:
     ap.add_argument("--model", required=True)
     ap.add_argument("--tag", required=True)
     ap.add_argument("--n", type=int, default=30)
+    ap.add_argument("--out-dir", default=str(RESULTS))
     args = ap.parse_args()
+
+    from datasets import load_dataset
 
     ds = load_dataset("mandarjoshi/trivia_qa", "rc.nocontext", split="validation")
     ds = ds.shuffle(seed=SEED).select(range(args.n))
@@ -44,7 +46,7 @@ def main() -> None:
         rows.append(df)
         print(f"[{i + 1}/{len(ds)}]")
     data = pd.concat(rows)
-    out = RESULTS / f"pilot_metrics_{args.tag}.csv"
+    out = Path(args.out_dir) / f"pilot_metrics_{args.tag}.csv"
     data.to_csv(out, index=False)
     print("метрики:", out)
 
@@ -57,7 +59,7 @@ def main() -> None:
             row[f"rho__{a}__{b}"] = spearmanr(g[a], g[b])[0]
         corr_rows.append(row)
     corr = pd.DataFrame(corr_rows)
-    out_c = RESULTS / f"pilot_correlations_{args.tag}.csv"
+    out_c = Path(args.out_dir) / f"pilot_correlations_{args.tag}.csv"
     corr.to_csv(out_c, index=False)
     print("корреляции:", out_c)
 

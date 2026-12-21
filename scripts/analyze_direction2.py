@@ -24,8 +24,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.analysis import context_effect
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT.parent / "code" / "results"  # сырые замеры
-RES = ROOT / "results"                   # сюда пишем выход
+
+import argparse
+
+_ap = argparse.ArgumentParser()
+_ap.add_argument("--data-dir", default=str(ROOT.parent / "code" / "results"))
+_ap.add_argument("--out-dir", default=str(ROOT / "results"))
+_args = _ap.parse_args()
+DATA = Path(_args.data_dir)   # сырые замеры
+RES = Path(_args.out_dir)     # сюда пишем выход
 
 METRICS = ["entropy", "max_prob", "softmax_margin",
            "agreement_with_final", "saturation_consecutive"]

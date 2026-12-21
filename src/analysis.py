@@ -32,8 +32,8 @@ def correlation_by_layer(
 
 def context_effect(turns: pd.DataFrame, metric_col: str = "entropy") -> pd.DataFrame:
     """
-    Связь неопределённости текущего хода диалога с неопределённостью
-    предыдущего хода.
+    Направление 2 из плана: связь неопределённости текущего шага диалога
+    с неопределённостью предыдущего шага.
 
     Вход: DataFrame с колонками example_id, turn, layer и метриками —
     по строке на (example_id, turn, layer); метрика уже агрегирована по
