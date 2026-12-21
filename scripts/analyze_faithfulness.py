@@ -79,7 +79,7 @@ def main():
         v = load_verdicts(faith_dir, args.judges, tag)
         cj = CROSS_JUDGE.get(tag, args.judges[0])
         v["unfaithful"] = v[f"unf_{cj}"]  # перекрёстный вердикт — основной
-        v = v.dropna(subset=["unfaithful"])
+        v = v.dropna(subset=[f"unf_{j}" for j in args.judges])
 
         q = pd.read_csv(data_dir / f"main_cnndm_{tag}_quality.csv")
         v = v.merge(q, on="example_id", how="left")
@@ -108,18 +108,22 @@ def main():
               f"kappa {kappa:.2f}, AUROC rougeL {q_auc['rougeL']:.2f}, "
               f"bertscore {q_auc['bertscore']:.2f}")
 
-        # сигнал по слоям vs перекрёстный вердикт
+        # сигнал по слоям vs вердикт каждого судьи отдельно
+        # (метки не воспроизводятся между судьями — kappa в summary;
+        # результат обязан показать зависимость от выбора судьи)
         st = pd.read_csv(data_dir / f"main_cnndm_{tag}_steps.csv")
         agg = st.groupby(["example_id", "layer", "rel_depth"],
                          as_index=False)[METRICS].mean()
-        agg = agg.merge(v[["example_id", "unfaithful"]], on="example_id")
-        for layer, g in agg.groupby("layer"):
-            y = g.unfaithful.to_numpy()
-            r = {"model": tag, "judge": cj, "layer": layer,
-                 "rel_depth": g.rel_depth.iloc[0]}
-            for m in METRICS:
-                r[f"auroc__{m}"] = auroc(g[m].to_numpy(), y)
-            rows.append(r)
+        agg = agg.merge(v[["example_id"] + [f"unf_{j}" for j in args.judges]],
+                        on="example_id")
+        for j in args.judges:
+            for layer, g in agg.groupby("layer"):
+                y = g[f"unf_{j}"].to_numpy()
+                r = {"model": tag, "judge": j, "layer": layer,
+                     "rel_depth": g.rel_depth.iloc[0]}
+                for m in METRICS:
+                    r[f"auroc__{m}"] = auroc(g[m].to_numpy(), y)
+                rows.append(r)
 
     au = pd.DataFrame(rows)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -130,34 +134,49 @@ def main():
           out_dir / "faithfulness_auroc.csv")
 
     n_t = len(args.tags)
-    fig, axes = plt.subplots(n_t, 1, figsize=(8, 3.6 * n_t), sharex=True,
-                             squeeze=False)
+    show = ["entropy", "softmax_margin"]
+    fig, axes = plt.subplots(n_t, len(show), figsize=(13, 4.2 * n_t),
+                             sharex=True, squeeze=False)
     for r, tag in enumerate(args.tags):
-        ax = axes[r][0]
-        d = au[au.model == tag]
-        for m in METRICS:
-            ax.plot(d.rel_depth, d[f"auroc__{m}"], marker=".", ms=3, label=m)
-        ax.axhline(0.5, color="gray", lw=0.7)
-        ax.set_ylabel(MODEL_NAMES.get(tag, tag), fontsize=10)
-        if r == 0:
-            ax.set_title("AUROC(метрика → галлюцинации), "
-                         "перекрёстный судья", fontsize=10)
-        if r == n_t - 1:
-            ax.set_xlabel("относительная глубина", fontsize=9)
+        for c, m in enumerate(show):
+            ax = axes[r][c]
+            for j in args.judges:
+                d = au[(au.model == tag) & (au.judge == j)]
+                n_pos = ""
+                ax.plot(d.rel_depth, d[f"auroc__{m}"], marker=".", ms=3,
+                        label=f"судья {j}{n_pos}")
+            ax.axhline(0.5, color="gray", lw=0.7)
+            if r == 0:
+                ax.set_title(f"AUROC({m} → галлюцинации)", fontsize=10)
+            if c == 0:
+                ax.set_ylabel(MODEL_NAMES.get(tag, tag), fontsize=10)
+            if r == n_t - 1:
+                ax.set_xlabel("относительная глубина", fontsize=9)
     axes[0][0].legend(fontsize=8)
-    fig.suptitle("CNN/DailyMail: сигнал неопределённости vs фактичность")
+    fig.suptitle("CNN/DailyMail: сигнал неопределённости vs фактичность "
+                 "(два судьи — метки не воспроизводятся)")
     fig.tight_layout()
     fig.savefig(out_dir / "fig_faithfulness.png", dpi=150)
     print("сохранено:", out_dir / "fig_faithfulness.png")
 
-    print("\nМаксимальные |AUROC-0.5| по метрикам:")
+    print("\nМаксимальные |AUROC-0.5| по метрикам (по каждому судье):")
     for tag in args.tags:
-        d = au[au.model == tag]
-        for m in METRICS:
-            col = d[f"auroc__{m}"]
-            i = (col - 0.5).abs().idxmax()
-            print(f"  {tag:10s} {m:22s} {col[i]:.2f} на "
-                  f"rel_depth={d.rel_depth[i]:.2f}")
+        for j in args.judges:
+            d = au[(au.model == tag) & (au.judge == j)]
+            best_m, best_v, best_rd = None, 0.5, 0
+            for m in METRICS:
+                col = d[f"auroc__{m}"].dropna()
+                if col.empty:
+                    continue
+                i = (col - 0.5).abs().idxmax()
+                if abs(col[i] - 0.5) > abs(best_v - 0.5):
+                    best_m, best_v, best_rd = m, col[i], d.rel_depth[i]
+            if best_m is None:
+                print(f"  {tag:10s} судья {j:9s} нет данных "
+                      f"(слишком мало позитивов)")
+            else:
+                print(f"  {tag:10s} судья {j:9s} {best_m:22s} {best_v:.2f} "
+                      f"на rel_depth={best_rd:.2f}")
 
 
 if __name__ == "__main__":
