@@ -1,0 +1,5 @@
+section,model,auroc_train_oof,auroc_val,greedy_acc_train,greedy_acc_val,theta,hybrid_acc_train,hybrid_cost_train,hybrid_acc_val,hybrid_cost_val,uniform16_acc_val,uniform16_cost_val,savings_val,paired_diff_mean,paired_diff_lo,paired_diff_hi,acc_direct,acc_cot,probe_auroc_direct,probe_auroc_cot,best_single_direct,best_single_cot
+validation,qwen7b,0.9488636363636364,0.8249198717948718,0.56,0.48,0.02165544551993468,0.6495,688.2864999999999,0.5402,820.7848,0.56,3992.96,4.864807437954504,-0.009968,-0.06000000000000005,0.040000000000000036,,,,,,
+direct_vs_cot,qwen3b,,,,,,,,,,,,,,,,0.04,0.39,0.671875,0.85708280790248,0.8229166666666666,0.8511979823455234
+direct_vs_cot,qwen7b,,,,,,,,,,,,,,,,0.25,0.56,0.5904,0.9488636363636364,0.6954666666666667,0.8741883116883117
+direct_vs_cot,mistral7b,,,,,,,,,,,,,,,,0.14,0.4,0.45016611295681064,0.7541666666666667,0.717607973421927,0.7529166666666667
