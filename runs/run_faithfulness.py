@@ -9,11 +9,12 @@ CNN/DailyMail: оценка фактичности рефератов судьё
 Статьи восстанавливаются из датасета той же выборкой, что в run_extraction
 (seed=42, test-сплит). Рефераты — из results/main_cnndm_<tag>_examples.csv.
 
-Выход (в --out-dir): faithfulness_<tag>.csv — example_id, n_errors,
+Выход (в --out-dir): faithfulness_<judge>_<tag>.csv — example_id, n_errors,
 unfaithful (0/1), ответ судьи. Инкрементально, с resume.
 
-Пример:
-  python runs/run_faithfulness.py --tags qwen3b qwen7b mistral7b
+Пример (перекрёстная схема: каждое семейство судит чужое):
+  python runs/run_faithfulness.py --judge Qwen/Qwen2.5-7B-Instruct ...
+  python runs/run_faithfulness.py --judge mistralai/Mistral-7B-Instruct-v0.3 ...
 """
 
 import argparse
@@ -80,6 +81,9 @@ def main():
                     default=["qwen3b", "qwen7b", "mistral7b"],
                     help="модели-авторы рефератов")
     ap.add_argument("--judge", default="Qwen/Qwen2.5-7B-Instruct")
+    ap.add_argument("--judge-tag", default=None,
+                    help="тег судьи в имени файла; по умолчанию выводится "
+                         "из имени модели")
     ap.add_argument("--quant", default="fp16", choices=["fp16", "4bit"])
     ap.add_argument("--pred-dir", default=str(ROOT / "results"),
                     help="каталог с main_cnndm_<tag>_examples.csv")
@@ -96,13 +100,22 @@ def main():
     articles = {i: data[i]["article"] for i in range(len(data))}
 
     model, tokenizer = load_model(args.judge, args.quant)
-    print(f"судья: {args.judge}")
+    low = args.judge.lower()
+    if args.judge_tag:
+        judge_tag = args.judge_tag
+    elif "qwen2.5-7b" in low:
+        judge_tag = "qwen7b"
+    elif "mistral-7b" in low:
+        judge_tag = "mistral7b"
+    else:
+        judge_tag = re.sub(r"[^a-z0-9]+", "", low.split("/")[-1])
+    print(f"судья: {args.judge} (тег: {judge_tag})")
 
     for tag in args.tags:
         preds = pd.read_csv(Path(args.pred_dir) / f"main_cnndm_{tag}_examples.csv")
         if args.limit:
             preds = preds.head(args.limit)
-        out_path = out_dir / f"faithfulness_{tag}.csv"
+        out_path = out_dir / f"faithfulness_{judge_tag}_{tag}.csv"
         done = pd.DataFrame()
         if out_path.exists():  # resume
             done = pd.read_csv(out_path)

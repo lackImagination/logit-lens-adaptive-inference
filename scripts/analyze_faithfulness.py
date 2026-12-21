@@ -1,15 +1,17 @@
 """
 CNN/DailyMail: предсказывает ли неопределённость галлюцинации (faithfulness).
 
-Метка бинарная (unfaithful по вердикту LLM-судьи, runs/run_faithfulness.py) —
-AUROC метрик неопределённости по слоям, как в задачах с бинарной меткой,
-плюс Spearman с числом ошибок. Отдельно: различают ли rougeL/bertscore
-фактичные и содержащие галлюцинации рефераты (проверка, что поверхностные
-метрики этого не ловят).
+Вердикты двух LLM-судей (runs/run_faithfulness.py, перекрёстная схема:
+Qwen-судья для Mistral-рефератов, Mistral-судья для Qwen-рефератов —
+каждое семейство судит чужое, уклона «в пользу своих» нет). Согласие
+судей — Cohen's kappa; основной результат — AUROC послойных метрик
+неопределённости против вердикта перекрёстного судьи. Отдельно: ловят ли
+rougeL/bertscore галлюцинации (ожидаем, что плохо).
 
-Вход: results/faithfulness_<tag>.csv, main_cnndm_<tag>_steps.csv,
-      main_cnndm_<tag>_quality.csv (в --data-dir)
-Выход: results/faithfulness_auroc.csv, results/fig_faithfulness.png
+Вход: results/faithfulness_<judge>_<tag>.csv (в --faith-dir),
+      main_cnndm_<tag>_{steps,quality}.csv (в --data-dir)
+Выход: results/faithfulness_summary.csv (доли, каппа, AUROC качества),
+       results/faithfulness_auroc.csv (по слоям), fig_faithfulness.png
 """
 
 import argparse
@@ -29,6 +31,9 @@ METRICS = ["entropy", "max_prob", "softmax_margin",
            "agreement_with_final", "saturation_consecutive"]
 MODEL_NAMES = {"qwen3b": "Qwen2.5-3B", "qwen7b": "Qwen2.5-7B",
                "mistral7b": "Mistral-7B"}
+# перекрёстный судья: чужое семейство
+CROSS_JUDGE = {"qwen3b": "mistral7b", "qwen7b": "mistral7b",
+               "mistral7b": "qwen7b"}
 
 
 def auroc(scores: np.ndarray, labels: np.ndarray) -> float:
@@ -40,12 +45,30 @@ def auroc(scores: np.ndarray, labels: np.ndarray) -> float:
     return (rs - pos * (pos + 1) / 2) / (pos * neg)
 
 
+def cohen_kappa(a: np.ndarray, b: np.ndarray) -> float:
+    po = (a == b).mean()
+    pe = (a.mean() * b.mean()) + ((1 - a.mean()) * (1 - b.mean()))
+    return (po - pe) / (1 - pe) if pe < 1 else np.nan
+
+
+def load_verdicts(faith_dir: Path, judges: list[str], tag: str) -> pd.DataFrame:
+    """Таблица example_id + unfaithful/n_errors по каждому судье."""
+    out = None
+    for j in judges:
+        f = pd.read_csv(faith_dir / f"faithfulness_{j}_{tag}.csv")
+        f = f[["example_id", "unfaithful", "n_errors"]].rename(
+            columns={"unfaithful": f"unf_{j}", "n_errors": f"err_{j}"})
+        out = f if out is None else out.merge(f, on="example_id", how="outer")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--tags", nargs="+", default=["qwen3b", "qwen7b", "mistral7b"])
+    ap.add_argument("--tags", nargs="+",
+                    default=["qwen3b", "qwen7b", "mistral7b"])
+    ap.add_argument("--judges", nargs="+", default=["qwen7b", "mistral7b"])
     ap.add_argument("--data-dir", default=str(ROOT.parent / "code" / "results"))
-    ap.add_argument("--faith-dir", default=str(ROOT / "results"),
-                    help="каталог с faithfulness_<tag>.csv")
+    ap.add_argument("--faith-dir", default=str(ROOT / "results"))
     ap.add_argument("--out-dir", default=str(ROOT / "results"))
     args = ap.parse_args()
     data_dir, faith_dir, out_dir = (Path(args.data_dir), Path(args.faith_dir),
@@ -53,69 +76,76 @@ def main():
 
     rows, summary = [], []
     for tag in args.tags:
-        f = pd.read_csv(faith_dir / f"faithfulness_{tag}.csv").dropna(
-            subset=["unfaithful"])
-        st = pd.read_csv(data_dir / f"main_cnndm_{tag}_steps.csv")
-        q = pd.read_csv(data_dir / f"main_cnndm_{tag}_quality.csv")
-        f = f.merge(q, on="example_id", how="left")
-        rate = f.unfaithful.mean()
+        v = load_verdicts(faith_dir, args.judges, tag)
+        cj = CROSS_JUDGE.get(tag, args.judges[0])
+        v["unfaithful"] = v[f"unf_{cj}"]  # перекрёстный вердикт — основной
+        v = v.dropna(subset=["unfaithful"])
 
-        # ловят ли поверхностные метрики галлюцинации
-        q_auc = {t: auroc(-f[t].to_numpy(), f.unfaithful.to_numpy())
+        q = pd.read_csv(data_dir / f"main_cnndm_{tag}_quality.csv")
+        v = v.merge(q, on="example_id", how="left")
+
+        # согласие судей (по примерам, где распарсились оба)
+        kappa = np.nan
+        if len(args.judges) > 1:
+            both = v.dropna(subset=[f"unf_{j}" for j in args.judges])
+            if len(both):
+                a, b = (both[f"unf_{args.judges[0]}"].to_numpy(),
+                        both[f"unf_{args.judges[1]}"].to_numpy())
+                kappa = cohen_kappa(a, b)
+
+        rate = v.unfaithful.mean()
+        q_auc = {t: auroc(-v[t].to_numpy(), v.unfaithful.to_numpy())
                  for t in ["rougeL", "bertscore"]}
-        summary.append({"model": tag, "n": len(f), "unfaithful_rate": rate,
-                        "errors_mean": f.n_errors.mean(),
-                        "auroc_rougeL": q_auc["rougeL"],
-                        "auroc_bertscore": q_auc["bertscore"]})
-        print(f"{tag}: unfaithful {rate:.1%}, ошибок/реферат "
-              f"{f.n_errors.mean():.2f}, AUROC rougeL {q_auc['rougeL']:.2f}, "
+        row = {"model": tag, "cross_judge": cj, "n": len(v),
+               "unfaithful_rate": rate, "kappa_judges": kappa,
+               "auroc_rougeL": q_auc["rougeL"],
+               "auroc_bertscore": q_auc["bertscore"]}
+        for j in args.judges:
+            r = v[f"unf_{j}"].mean()
+            row[f"rate_by_{j}"] = r
+        summary.append(row)
+        print(f"{tag}: unfaithful {rate:.1%} (судья {cj}), "
+              f"kappa {kappa:.2f}, AUROC rougeL {q_auc['rougeL']:.2f}, "
               f"bertscore {q_auc['bertscore']:.2f}")
 
-        # сигнал по слоям vs метка
+        # сигнал по слоям vs перекрёстный вердикт
+        st = pd.read_csv(data_dir / f"main_cnndm_{tag}_steps.csv")
         agg = st.groupby(["example_id", "layer", "rel_depth"],
                          as_index=False)[METRICS].mean()
-        agg = agg.merge(f[["example_id", "unfaithful", "n_errors"]],
-                        on="example_id")
+        agg = agg.merge(v[["example_id", "unfaithful"]], on="example_id")
         for layer, g in agg.groupby("layer"):
             y = g.unfaithful.to_numpy()
-            row = {"model": tag, "layer": layer,
-                   "rel_depth": g.rel_depth.iloc[0]}
+            r = {"model": tag, "judge": cj, "layer": layer,
+                 "rel_depth": g.rel_depth.iloc[0]}
             for m in METRICS:
-                row[f"auroc__{m}"] = auroc(g[m].to_numpy(), y)
-                row[f"rho_errors__{m}"] = g[m].corr(g.n_errors,
-                                                    method="spearman")
-            rows.append(row)
+                r[f"auroc__{m}"] = auroc(g[m].to_numpy(), y)
+            rows.append(r)
 
     au = pd.DataFrame(rows)
     out_dir.mkdir(parents=True, exist_ok=True)
     au.to_csv(out_dir / "faithfulness_auroc.csv", index=False)
     pd.DataFrame(summary).to_csv(out_dir / "faithfulness_summary.csv",
                                  index=False)
-    print("сохранено:", out_dir / "faithfulness_auroc.csv,",
-          out_dir / "faithfulness_summary.csv")
+    print("сохранено:", out_dir / "faithfulness_summary.csv,",
+          out_dir / "faithfulness_auroc.csv")
 
     n_t = len(args.tags)
-    fig, axes = plt.subplots(n_t, 2, figsize=(13, 4.2 * n_t), sharex=True,
+    fig, axes = plt.subplots(n_t, 1, figsize=(8, 3.6 * n_t), sharex=True,
                              squeeze=False)
     for r, tag in enumerate(args.tags):
+        ax = axes[r][0]
         d = au[au.model == tag]
         for m in METRICS:
-            axes[r][0].plot(d.rel_depth, d[f"auroc__{m}"], marker=".", ms=3,
-                            label=m)
-            axes[r][1].plot(d.rel_depth, d[f"rho_errors__{m}"], marker=".",
-                            ms=3, label=m)
-        axes[r][0].axhline(0.5, color="gray", lw=0.7)
-        axes[r][1].axhline(0, color="gray", lw=0.7)
+            ax.plot(d.rel_depth, d[f"auroc__{m}"], marker=".", ms=3, label=m)
+        ax.axhline(0.5, color="gray", lw=0.7)
+        ax.set_ylabel(MODEL_NAMES.get(tag, tag), fontsize=10)
         if r == 0:
-            axes[r][0].set_title("AUROC(метрика → галлюцинации)", fontsize=10)
-            axes[r][1].set_title("ρ(метрика, число ошибок)", fontsize=10)
-        axes[r][0].set_ylabel(MODEL_NAMES.get(tag, tag), fontsize=10)
+            ax.set_title("AUROC(метрика → галлюцинации), "
+                         "перекрёстный судья", fontsize=10)
         if r == n_t - 1:
-            for c in range(2):
-                axes[r][c].set_xlabel("относительная глубина", fontsize=9)
+            ax.set_xlabel("относительная глубина", fontsize=9)
     axes[0][0].legend(fontsize=8)
-    fig.suptitle("CNN/DailyMail: сигнал неопределённости vs фактичность "
-                 "реферата (вердикт LLM-судьи)")
+    fig.suptitle("CNN/DailyMail: сигнал неопределённости vs фактичность")
     fig.tight_layout()
     fig.savefig(out_dir / "fig_faithfulness.png", dpi=150)
     print("сохранено:", out_dir / "fig_faithfulness.png")
