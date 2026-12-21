@@ -47,6 +47,23 @@ Answer in exactly this format:
 ERRORS: <number of unsupported factual claims>
 VERDICT: FAITHFUL (0 errors) or UNFAITHFUL (1 or more errors)"""
 
+PROMPT_EXPLAIN = """You are a strict fact-checker. Compare the SUMMARY against the ARTICLE.
+Find factual claims in the SUMMARY that are NOT supported by the ARTICLE:
+wrong names, numbers, dates, places, quotes, causal claims, invented details.
+Do not penalize omissions, compression or style.
+
+ARTICLE:
+{article}
+
+SUMMARY:
+{summary}
+
+For EACH error write one line:
+ERROR: "<exact quote from the summary>" — <why the article does not support it>
+Then finish with exactly these two lines:
+ERRORS: <number of errors listed above>
+VERDICT: FAITHFUL (0 errors) or UNFAITHFUL (1 or more errors)"""
+
 
 def parse_verdict(text: str):
     m_err = re.search(r"ERRORS:\s*(\d+)", text)
@@ -62,8 +79,10 @@ def parse_verdict(text: str):
 
 
 def judge_one(model, tokenizer, article: str, summary: str,
-              max_article_chars: int, max_new: int) -> str:
-    prompt = PROMPT.format(article=article[:max_article_chars], summary=summary)
+              max_article_chars: int, max_new: int,
+              template: str = PROMPT) -> str:
+    prompt = template.format(article=article[:max_article_chars],
+                             summary=summary)
     chat = tokenizer.apply_chat_template(
         [{"role": "user", "content": prompt}],
         tokenize=False, add_generation_prompt=True)
@@ -90,8 +109,15 @@ def main():
     ap.add_argument("--out-dir", default=str(ROOT / "results"))
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--max-article-chars", type=int, default=6000)
-    ap.add_argument("--max-new", type=int, default=64)
+    ap.add_argument("--max-new", type=int, default=None,
+                    help="лимит токенов ответа; по умолчанию 64 для strict, "
+                         "220 для explain")
+    ap.add_argument("--prompt", choices=["strict", "explain"],
+                    default="strict",
+                    help="explain требует цитату и причину на каждую ошибку")
     args = ap.parse_args()
+    template = PROMPT_EXPLAIN if args.prompt == "explain" else PROMPT
+    max_new = args.max_new or (220 if args.prompt == "explain" else 64)
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -124,7 +150,8 @@ def main():
         rows = []
         for n, r in enumerate(preds.itertuples(), 1):
             raw = judge_one(model, tokenizer, articles[r.example_id],
-                            r.prediction, args.max_article_chars, args.max_new)
+                            r.prediction, args.max_article_chars, max_new,
+                            template)
             n_errors, unfaithful = parse_verdict(raw)
             rows.append({"example_id": r.example_id, "n_errors": n_errors,
                          "unfaithful": unfaithful, "judge_response": raw})
