@@ -1,18 +1,8 @@
 """
-Сравнение гейтов адаптивного сэмплирования на одних и тех же k=8 путей GSM8K.
-
-Стратегии:
-- uniform SC — всем k путей (базовая линия);
-- ASC — последовательный сэмплинг, стоп при доминировании одного ответа
-  (в духе Adaptive Self-Consistency, Aggarwal et al., 2023): кривая по
-  требуемому запасу голосов m;
-- probe — гейт по пробе на метриках жадного прохода: уверенные -> жадный
-  (цена 1), неуверенные -> голосование k=8;
-- probe+ASC — то же, но неуверенные добираются с ASC-остановкой (m=1).
-- oracle — идеальный гейт (верхняя граница).
-
-Вход:  gsm8k_samples_<tag>.csv + main_gsm8k<tag>_{steps,examples}.csv
-Выход: gates_compare_<tag>.csv, fig_gates_compare_<tag>.png
+Сравнение гейтов адаптивного сэмплирования на k=8 путей GSM8K —
+uniform SC, ASC (Aggarwal et al., 2023), проба-гейт, проба+ASC, oracle.
+Вход — gsm8k_samples_<tag>.csv, main_gsm8k<tag>_*.
+Выход — gates_compare_<tag>.csv, fig_gates_compare_<tag>.png.
 """
 
 import argparse

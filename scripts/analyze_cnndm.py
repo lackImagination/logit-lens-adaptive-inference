@@ -1,12 +1,8 @@
 """
-CNN/DailyMail: корреляция неопределённости по слоям с качеством реферата.
-
-Метка качества непрерывная (rougeL, bertscore) — поэтому Spearman по слоям
-(вместо AUROC, как в задачах с бинарной меткой). Агрегация метрик: среднее
-по всем шагам генерации реферата.
-
-Вход: results/main_cnndm_<tag>_steps.csv, results/main_cnndm_<tag>_quality.csv
-Выход: results/cnndm_spearman.csv, results/fig_cnndm_spearman.png
+CNN/DailyMail — корреляция Спирмена метрик слоя с качеством реферата
+(rougeL, bertscore); агрегация — среднее по шагам генерации.
+Вход — main_cnndm_<tag>_{steps,quality}.csv.
+Выход — cnndm_spearman.csv, fig_cnndm_spearman.png.
 """
 
 import argparse

@@ -1,20 +1,9 @@
 """
-CNN/DailyMail: оценка фактичности рефератов судьёй-LLM (GPU).
+Фактичность рефератов CNN/DailyMail судьёй-LLM (GPU).
 
-Судья (по умолчанию Qwen2.5-7B-Instruct) сверяет каждый реферат с исходной
-статьёй и выносит вердикт: есть ли в реферате утверждения, не подтверждённые
-статьёй (галлюцинации). ROUGE/BERTScore этого не ловят — они меряют
-перекрытие текста, а не фактичность.
-
-Статьи восстанавливаются из датасета той же выборкой, что в run_extraction
-(seed=42, test-сплит). Рефераты — из results/main_cnndm_<tag>_examples.csv.
-
-Выход (в --out-dir): faithfulness_<judge>_<tag>.csv — example_id, n_errors,
-unfaithful (0/1), ответ судьи. Инкрементально, с resume.
-
-Пример (перекрёстная схема: каждое семейство судит чужое):
-  python runs/run_faithfulness.py --judge Qwen/Qwen2.5-7B-Instruct ...
-  python runs/run_faithfulness.py --judge mistralai/Mistral-7B-Instruct-v0.3 ...
+Каждый реферат сверяется с исходной статьёй (выборка seed=42, как в
+run_extraction). --prompt explain требует цитату и причину на ошибку.
+Выход — faithfulness_<judge>_<tag>.csv (инкрементально, с resume).
 """
 
 import argparse

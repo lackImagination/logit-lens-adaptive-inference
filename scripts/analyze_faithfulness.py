@@ -1,17 +1,9 @@
 """
-CNN/DailyMail: предсказывает ли неопределённость галлюцинации (faithfulness).
-
-Вердикты двух LLM-судей (runs/run_faithfulness.py, перекрёстная схема:
-Qwen-судья для Mistral-рефератов, Mistral-судья для Qwen-рефератов —
-каждое семейство судит чужое, уклона «в пользу своих» нет). Согласие
-судей — Cohen's kappa; основной результат — AUROC послойных метрик
-неопределённости против вердикта перекрёстного судьи. Отдельно: ловят ли
-rougeL/bertscore галлюцинации (ожидаем, что плохо).
-
-Вход: results/faithfulness_<judge>_<tag>.csv (в --faith-dir),
-      main_cnndm_<tag>_{steps,quality}.csv (в --data-dir)
-Выход: results/faithfulness_summary.csv (доли, каппа, AUROC качества),
-       results/faithfulness_auroc.csv (по слоям), fig_faithfulness.png
+CNN/DailyMail — предсказывает ли неопределённость галлюцинации.
+Вердикты двух LLM-судей, согласие Cohen's kappa, AUROC послойных метрик
+против вердикта каждого судьи, AUROC rougeL/bertscore против вердикта.
+Вход — faithfulness_<judge>_<tag>.csv, main_cnndm_<tag>_{steps,quality}.csv.
+Выход — faithfulness_{summary,auroc}.csv, fig_faithfulness.png.
 """
 
 import argparse
@@ -147,7 +139,7 @@ def main():
                         label=f"судья {j}{n_pos}")
             ax.axhline(0.5, color="gray", lw=0.7)
             if r == 0:
-                ax.set_title(f"AUROC({m} → галлюцинации)", fontsize=10)
+                ax.set_title(f"AUROC({m}, галлюцинации)", fontsize=10)
             if c == 0:
                 ax.set_ylabel(MODEL_NAMES.get(tag, tag), fontsize=10)
             if r == n_t - 1:

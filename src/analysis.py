@@ -1,7 +1,5 @@
 """
 Корреляционный анализ метрик неопределённости и качества ответа.
-Ожидает на входе pandas.DataFrame с колонками вроде
-["example_id", "layer", "entropy", "max_prob", "saturation", "quality"].
 """
 
 from typing import Literal

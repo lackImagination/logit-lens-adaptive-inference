@@ -1,21 +1,9 @@
 """
 Сбор послойных метрик неопределённости для задачи (GPU).
 
-Выход (в --out-dir):
-- <prefix>_<tag>_steps.csv    — example_id, [turn,] step, layer, rel_depth,
-                                token_id, 5 метрик (инкрементально, с resume);
-- <prefix>_<tag>_examples.csv — тексты, метки качества (где есть эталон),
-                                длины генераций.
-
-Перед прогоном выполняется sanity-проверка логит-линзы; при её провале
-скрипт останавливается. 7B в fp16 требует 2x16GB (device_map="auto").
-
-Примеры:
-  основной прогон:   --task gsm8k --tag qwen7b --model Qwen/Qwen2.5-7B-Instruct
-  4-bit:             --task gsm8k --tag qwen7b_4bit --quant 4bit ...
-  чистая валидация:  --task gsm8k --prefix val_gsm8k --offset 100 --limit 100 ...
-  direct-контроль:   --task gsm8k --prefix direct_gsm8k --prompt-style direct
-                     --max-new 32 ...
+Выход — <prefix>_<tag>_steps.csv (5 метрик на шаге и слое) и
+<prefix>_<tag>_examples.csv (тексты, метки качества, длины).
+Перед прогоном — sanity-проверка логит-линзы. Инкрементально, с resume.
 """
 
 import argparse

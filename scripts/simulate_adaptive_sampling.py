@@ -1,14 +1,9 @@
 """
-Симуляция адаптивного сэмплирования (self-consistency с проба-гейтом).
-
-Проба на метриках жадного прогона даёт скор уверенности; уверенные примеры
-остаются жадными (1 генерация), неуверенные получают k путей с majority
-vote по извлечённым числам. Кривая «точность vs средняя цена в генерациях»
-сравнивается с равномерным self-consistency и с идеальным (oracle) гейтом.
-Скоры пробы — out-of-fold (5-fold), без утечки.
-
-Вход:  gsm8k_samples_<tag>.csv + main_gsm8k<tag>_{steps,examples}.csv
-Выход: adaptive_sampling_<tag>.csv, fig_adaptive_sampling_<tag>.png
+Симуляция адаптивного сэмплирования — уверенные примеры остаются жадными,
+неуверенные получают k путей с majority vote. Кривая точность-цена против
+uniform SC и oracle; скоры пробы out-of-fold.
+Вход — gsm8k_samples_<tag>.csv, main_gsm8k<tag>_*.
+Выход — adaptive_sampling_<tag>.csv, fig_adaptive_sampling_<tag>.png.
 """
 
 import argparse

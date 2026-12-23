@@ -1,13 +1,7 @@
 """
-Анализ направления 1: AUROC «метрика на слое l предсказывает, что финальный
-ответ верен» по слоям, для TriviaQA и GSM8K (Qwen2.5-3B).
-
-Вход: results/main_triviaqa.csv, results/main_gsm8k_steps.csv,
-      results/main_gsm8k_examples.csv
-Выход: results/auroc_triviaqa.csv, results/auroc_gsm8k_mean_steps.csv,
-       results/fig_auroc_triviaqa.png, results/fig_auroc_gsm8k.png
-
-Агрегация GSM8K: среднее метрики по всем шагам генерации.
+Направление 1 — AUROC «метрика на слое предсказывает верность финального
+ответа» по слоям для TriviaQA и GSM8K.
+Выход — auroc_*.csv, fig_auroc_*.png.
 """
 
 from pathlib import Path

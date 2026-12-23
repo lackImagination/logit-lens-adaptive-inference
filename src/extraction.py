@@ -1,26 +1,9 @@
 """
-Извлечение метрик неопределённости из промежуточных слоёв LLM.
-
-Приём "logit lens": проекция hidden state промежуточного слоя через
-LM head модели (+ финальный norm) даёт распределение по словарю, как если
-бы генерация остановилась на этом слое. См. раздел 1.2 и 1.5 НИР.
-
-Набор метрик — по решениям из дневника (запись 2026-09-17 "метрики
-неопределённости"):
-- entropy, max_prob, softmax_margin     — через логит-линзу (группа А);
-- agreement_with_final                  — через логит-линзу (группа Б);
-- saturation_consecutive                — БЕЗ логит-линзы, косинус между
-                                          hidden states соседних слоёв (CALM).
-
-EigenScore — отдельный механизм (K сэмплов), здесь не реализован.
-Patience — постобработка поверх agreement/saturation, здесь не реализована.
-
-ВАЖНО про финальную норму (дневник, тех. заметки 2026-10-12): в HF у моделей
-семейств Qwen2/Llama/Mistral последний элемент hidden_states УЖЕ прошёл
-финальную RMSNorm, остальные — нет. Поэтому норма применяется ко всем слоям,
-КРОМЕ последнего (флаг apply_final_norm). Это проверяется sanity-тестом
-(scripts/sanity_logit_lens.py): линза на последнем слое обязана в точности
-воспроизвести настоящие логиты модели.
+Извлечение метрик неопределённости из промежуточных слоёв (логит-линза).
+Метрики — entropy, max_prob, softmax_margin, agreement_with_final через
+линзу; saturation_consecutive — косинус соседних hidden states без линзы.
+Финальная норма применяется ко всем слоям, кроме последнего (в HF
+последний hidden state уже нормирован) — проверяется sanity-тестом.
 """
 
 from typing import Dict, List, Optional
@@ -111,7 +94,7 @@ def compute_max_prob(probs: torch.Tensor) -> torch.Tensor:
 
 def compute_softmax_margin(probs: torch.Tensor) -> torch.Tensor:
     """Softmax margin по CALM: top1 - top2 вероятностей. Бесплатно поверх той
-    же softmax-проекции, что max_prob (дневник, запись о метриках)."""
+    же softmax-проекции, что max_prob."""
     top2 = probs.topk(2, dim=-1).values
     return top2[..., 0] - top2[..., 1]
 
@@ -123,8 +106,7 @@ def compute_saturation_consecutive(
     """
     Hidden-state saturation по CALM: косинусное сходство hidden state
     ТЕКУЩЕГО и ПРЕДЫДУЩЕГО слоёв. Без логит-линзы вообще — почти бесплатная
-    метрика, главный кандидат на практический сигнал (дневник, записи
-    о стоимости сигнала).
+    метрика.
     """
     return F.cosine_similarity(
         hidden_current.float(), hidden_previous.float(), dim=-1
@@ -137,7 +119,7 @@ def compute_agreement_with_final(
     """
     Совпадение argmax-предсказания слоя с предсказанием финального слоя
     (0.0 или 1.0). Early-exit практика в духе DeeBERT. Не путать с
-    saturation_consecutive — это разные определения (дневник, 2026-09-17).
+    saturation_consecutive — это разные определения.
     """
     return (
         logits_layer.argmax(dim=-1) == logits_final.argmax(dim=-1)
@@ -171,7 +153,7 @@ def extract_layer_metrics(
          "text": сгенерированный текст без промпта,
          "prompt": итоговый текст промпта после chat template}
 
-    Формат df (длинный, см. дневник 2026-10-12): колонки
+    Формат df (длинный) — колонки
     step, layer, rel_depth, token_id, entropy, max_prob, softmax_margin,
     agreement_with_final, saturation_consecutive (NaN для слоя 0 — нет
     предыдущего слоя).
@@ -197,14 +179,14 @@ def extract_layer_metrics(
         out = model.generate(
             **inputs,
             max_new_tokens=max_new_tokens,
-            do_sample=False,  # greedy — основные прогоны (дневник, тех. заметки)
+            do_sample=False,  # greedy
             output_hidden_states=True,
             return_dict_in_generate=True,
         )
 
     # out.hidden_states: кортеж длины n_steps; каждый элемент — кортеж из
     # (n_layers + 1) тензоров. Шаг 0: [batch, prompt_len, hidden] — берём
-    # последнюю позицию; шаги 1+: [batch, 1, hidden] (дневник, тех. заметки).
+    # последнюю позицию; шаги 1+: [batch, 1, hidden].
     records: List[Dict] = []
     n_layers_plus_embed = len(out.hidden_states[0])
     n_layers = n_layers_plus_embed - 1  # слой 0 — эмбеддинги
@@ -242,7 +224,7 @@ def extract_layer_metrics(
                     "step": step_idx,
                     "layer": layer_idx,
                     # относительная глубина для сравнения моделей с разным
-                    # числом слоёв (дневник, запись о выборе моделей)
+                    # числом слоёв
                     "rel_depth": layer_idx / n_layers,
                     "token_id": token_id,
                     "entropy": compute_entropy(probs).item(),

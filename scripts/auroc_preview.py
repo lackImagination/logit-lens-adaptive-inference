@@ -1,14 +1,7 @@
 """
-Превью AUROC «метрика на слое предсказывает верность финального ответа»
-по свежим CSV прогона — без бутстрэпа (полный анализ: auroc_bootstrap.py).
-
-Для gsm8k-подобных файлов агрегация — среднее метрик по последним 20
-шагам генерации; для triviaqa-подобных — первый токен (как в основном
-анализе). Работает по любому префиксу: main (основной прогон), 4bit,
-direct, val.
-
-Вход:  <data-dir>/<prefix>_{triviaqa,gsm8k}_{tag}_{steps,examples}.csv
-Выход: <out-dir>/auroc_{kind}_{tag}_preview.{csv,png} + таблица в stdout
+Быстрое превью AUROC по свежим CSV прогона (без бутстрэпа; полный анализ
+— auroc_bootstrap.py). Работает по любому префиксу — main, 4bit, direct,
+val. Выход — auroc_{kind}_{tag}_preview.{csv,png}.
 """
 
 import argparse
@@ -44,7 +37,7 @@ def preview(data_dir: Path, out_dir: Path, kind: str, tag: str,
         return None
     st = pd.read_csv(st_f)
     ex = pd.read_csv(ex_f)
-    if kind == "gsm8k":  # среднее последних 20 шагов (решение из дневника)
+    if kind == "gsm8k":  # среднее последних 20 шагов
         st = st[st.step > st.groupby("example_id").step.transform("max") - 20]
     else:  # первый токен, как в основном анализе
         st = st[st.step == 0]

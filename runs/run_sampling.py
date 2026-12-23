@@ -1,16 +1,7 @@
 """
 Сэмплирование k CoT-путей на GSM8K (self-consistency, GPU).
 
-Для каждого примера генерируется k цепочек с температурой — данные для
-адаптивного сэмплирования (гейт по неопределённости выделяет k путей
-неуверенным примерам) и для анализа ASC/utility.
-
-Выход (в --out-dir): <prefix><tag>.csv — example_id, question, reference,
-sample_idx, prediction, n_tokens (инкрементально, с resume).
-
-Пример (основные 100): --tag qwen7b --model Qwen/Qwen2.5-7B-Instruct
-Пример (валидация):  --tag qwen7b --prefix val_gsm8k_samples16_
-                     --offset 100 --limit 100 ...
+Выход — <prefix><tag>.csv (инкрементально, с resume).
 """
 
 import argparse

@@ -1,13 +1,7 @@
 """
-Сравнительный анализ: AUROC метрик по относительной глубине для трёх
-моделей (Qwen2.5-3B, Qwen2.5-7B, Mistral-7B) x две задачи.
-
-Единообразие сравнения:
-- TriviaQA: метрики первого токена (у 3B сохранены только они) + метка
-  em_contains / label;
-- GSM8K: среднее по последним 20 шагам.
-
-Выход: results/auroc_compare.csv, results/fig_compare_auroc.png
+AUROC метрик по относительной глубине для трёх моделей и двух задач
+(TriviaQA — первый токен; GSM8K — среднее последних 20 шагов).
+Выход — auroc_compare.csv, fig_compare_auroc.png.
 """
 
 from pathlib import Path

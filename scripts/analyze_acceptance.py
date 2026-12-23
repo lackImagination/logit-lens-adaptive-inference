@@ -1,14 +1,8 @@
 """
-Анализ условного acceptance: связь с пробой неопределённости 3B.
-
-Проверяет, может ли проба 3B а-приори предсказать, где спекулятивное
-декодирование 3B→7B окупится: корреляции acceptance с пробой,
-с правильностью 3B/7B и с совпадением ответов; сравнение с бесплатными
-метриками финальных логитов.
-
-Вход:  conditional_acceptance.csv + main_gsm8k_{steps,examples}.csv +
-       main_gsm8k_qwen7b_examples.csv в --data-dir
-Выход: acceptance_analysis.csv, fig_acceptance.png в --out-dir
+Связь условного acceptance с пробой неопределённости 3B — может ли проба
+а-приори предсказать, где спекуляция 3B к 7B окупится.
+Вход — conditional_acceptance.csv и main_gsm8k* в --data-dir.
+Выход — acceptance_analysis.csv, fig_acceptance.png.
 """
 
 import argparse
@@ -84,7 +78,7 @@ def main():
         ax.set_xlabel(f"скор: {title}")
         ax.set_title(f"ρ={r.statistic:.2f} (p={r.pvalue:.0e})")
     axes[0].set_ylabel("условный acceptance 7B")
-    fig.suptitle("Предсказуемость acceptance спекуляции 3B→7B")
+    fig.suptitle("Предсказуемость acceptance спекуляции 3B к 7B")
     fig.tight_layout()
     fig.savefig(out_dir / "fig_acceptance.png", dpi=150)
     print("\nсохранено:", out_dir / "acceptance_analysis.csv")

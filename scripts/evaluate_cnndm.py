@@ -1,13 +1,8 @@
 """
-Оценка качества рефератов CNN/DailyMail: ROUGE + BERTScore.
-
-Для каждого примера считаются ROUGE-1/ROUGE-2/ROUGE-L (F1) и BERTScore (F1)
-между рефератом модели и эталоном (полнота/релевантность). Оценка
-единнообразно по всей выборке.
-
-Вход: results/main_cnndm_<tag>_examples.csv (после прогона; --data-dir).
-Выход: results/main_cnndm_<tag>_quality.csv
-       (example_id, rouge1, rouge2, rougeL, bertscore)
+ROUGE-1/2/L и BERTScore между рефератом модели и эталоном, единообразно
+по всей выборке.
+Вход — main_cnndm_<tag>_examples.csv (--data-dir).
+Выход — main_cnndm_<tag>_quality.csv.
 """
 
 import argparse

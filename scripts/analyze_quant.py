@@ -1,12 +1,7 @@
 """
-Сравнение fp16 и 4-bit (NF4): сохраняется ли сигнал неопределённости.
-
-Для каждой модели и задачи: accuracy fp16 vs 4bit, доля сменившихся меток,
-кривые AUROC по глубине (GSM8K — среднее последних 20 шагов,
-TriviaQA — первый токен, как в основном анализе).
-
-Вход:  --data-dir с main_*_{steps,examples}.csv (fp16 и *_4bit_*)
-Выход: quant_compare.csv, fig_quant_auroc.png в --out-dir
+fp16 против 4-bit (NF4) — accuracy, flip rate меток, кривые AUROC по
+глубине. Вход — main_*_{steps,examples}.csv (fp16 и 4bit) в --data-dir.
+Выход — quant_compare.csv, fig_quant_auroc.png.
 """
 
 import argparse

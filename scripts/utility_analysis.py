@@ -1,26 +1,9 @@
 """
-Utility-анализ: предсказывает ли внутренний сигнал ПОЛЬЗУ дополнительных
-вычислений, а не просто ошибку жадного ответа.
-
-Классы примеров (жадный ответ -> majority vote k=16):
-  stable   1->1  (вычисления не нужны)
-  saved    0->1  (вычисления полезны — пример спасаем)
-  hopeless 0->0  (вычисления бесполезны — ошибка устойчива)
-  harmed   1->0  (вычисления вредны — голосование дестабилизирует)
-
-Что считается:
-1. Распределение классов по моделям.
-2. OOF AUROC пробы на трёх целях: correctness (baseline), saved-vs-hopeless
-   среди жадно-неверных, change (saved+harmed) против остальных.
-3. Spearman rho(скор пробы, benefit) — сравнение со слабыми корреляциями
-   ACTSC (0.06-0.30) из литературы.
-4. Политики роутинга на SC(k=16): гейт по P(correct), по utility-скору
-   (1-p_correct)*p_saved, идеальный utility-гейт; кривые точность-цена.
-
-Всё на существующих данных, без GPU.
-Вход:  gsm8k_samples16_<tag>.csv + main_gsm8k<tag>_{steps,examples}.csv
-Выход: utility_classes.csv, utility_probe.csv, utility_policy.csv,
-       fig_utility_policy.png в --out-dir
+Utility-анализ — предсказывает ли сигнал пользу дополнительных
+вычислений, а не просто ошибку. Классы примеров stable/saved/hopeless/
+harmed; OOF AUROC пробы на трёх целях; Spearman с пользой; политики
+роутинга. Вход — gsm8k_samples16_<tag>.csv, main_gsm8k<tag>_*.
+Выход — utility_{classes,probe,policy}.csv, fig_utility_policy.png.
 """
 
 import argparse
